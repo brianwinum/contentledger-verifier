@@ -5,8 +5,9 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {evaluateHealth,check} from './managed-staging-watchdog.mjs';
 const now=1790350000000,body={status:'operational',operational:true,mode:'invited-managed-sites',ingestionEnabled:true,indexingPolicy:'reviewed-certificates',verifierCheck:'configured-only',checkedAt:new Date(now).toISOString()},headers={'Content-Type':'application/json','Cache-Control':'no-store'};
-const urls=['https://wpcl-managed-staging.bw-a81.workers.dev/health','https://certificates.wpcontentledger.com/health'];
-const productionBody={...body,verifierCheck:'native-synthetic-parity',verifierHealthy:true,verifierCheckedAt:new Date(now-180000).toISOString()};
+const urls=['https://wpcl-managed-staging.bw-a81.workers.dev/health','https://certificates.wpcontentledger.com/health?scope=repository'];
+const checks=Object.fromEntries('dispatcher queue privacy worker telemetry notifications verifier maintenance consumer wakes connection delivery'.split(' ').map(key=>[key,true]));
+const productionBody={...body,checks,failedChecks:[],siteChecks:[],siteStatus:'clear',scope:'repository-v1',verifierCheck:'native-synthetic-parity',verifierHealthy:true,verifierCheckedAt:new Date(now-180000).toISOString()};
 const healthy=(url=urls[0])=>new Response(JSON.stringify(url===urls[1]?productionBody:body),{headers});
 test('health requires current operational managed ingestion, reviewed indexing and noncacheable JSON',()=>{
   assert.equal(evaluateHealth(healthy(),body,{now}).ok,true);
@@ -58,7 +59,7 @@ test('oversized, invalid UTF-8, malformed JSON, HTTP failures and interrupted bo
 
 test('production requires fresh reported native parity and rejects configured-only downgrade',()=>{
   const options={now,target:'production'};
-  assert.deepEqual(evaluateHealth(healthy(urls[1]),productionBody,options),{ok:true,status:'operational',nativeVerifier:'reported-healthy'});
+  assert.deepEqual(evaluateHealth(healthy(urls[1]),productionBody,options),{siteStatus:"clear",ok:true,status:'operational',nativeVerifier:'reported-healthy'});
   assert.equal(evaluateHealth(healthy(),body,options).ok,false);
   for(const delta of [{verifierCheck:'configured-only'},{verifierHealthy:false},{verifierHealthy:'true'},{verifierCheckedAt:null},{verifierCheckedAt:'invalid'},{verifierCheckedAt:new Date(now-900001).toISOString()},{verifierCheckedAt:new Date(now+30001).toISOString()}]){
     assert.equal(evaluateHealth(healthy(urls[1]),{...productionBody,...delta},options).ok,false);
@@ -83,4 +84,20 @@ test('intentional manual STAGING TEST remains the same separate failure path',()
   assert.match(workflow,/name: Managed staging watchdog/);assert.match(workflow,/cron: '11,41 \* \* \* \*'/);assert.match(workflow,/staging_test_alert:/);assert.match(workflow,/WPCL_WATCHDOG_TARGET: staging/);assert.match(workflow,/WPCL_WATCHDOG_TEST_ALERT:.*inputs\.staging_test_alert/);assert.match(workflow,/persist-credentials: false/);
   const production=readFileSync(new URL('../.github/workflows/managed-production-watchdog.yml',import.meta.url),'utf8');
   assert.match(production,/name: Managed production watchdog/);assert.match(production,/cron: '17,47 \* \* \* \*'/);assert.match(production,/WPCL_WATCHDOG_TARGET: production/);assert.match(production,/persist-credentials: false/);assert.doesNotMatch(production,/staging_test_alert|WPCL_WATCHDOG_TEST_ALERT/);
+});
+
+import {summary} from './managed-staging-watchdog.mjs';
+test('only the scoped positive repository contract isolates a site and the summary cannot echo customer data',async()=>{
+  const {wakes,delivery,...rest}=checks;
+  const isolated={...productionBody,siteStatus:'attention-required',siteChecks:['wakes','delivery'],checks:rest};
+  const run=data=>check({target:'production',now:()=>now,fetchImpl:async()=>new Response(JSON.stringify(data),{headers})});
+  const alert=await run({...isolated,origin:'private.invalid'});
+  assert.equal(alert.ok,true);assert.match(summary(alert),/website needs attention/);
+  assert.ok(!JSON.stringify(alert).includes('private.invalid'));assert.ok(!summary(alert).includes('private.invalid'));
+  assert.match(summary(await run(productionBody)),/No isolated/);
+  for(const delta of [{scope:undefined},{siteStatus:'clear'},{siteChecks:['queue']},{siteChecks:['wakes','wakes']},
+    {checks},{checks:{...rest,verifier:false}},{checks:{...rest,queue:undefined}},{failedChecks:['dispatcher']},
+    {checks:{...rest,unknown:true}},{siteChecks:['wakes','delivery','unknown']},{siteChecks:null}]){
+    const result=await run({...isolated,...delta});assert.equal(result.ok,false);assert.match(summary(result),/failed/);
+  }
 });
