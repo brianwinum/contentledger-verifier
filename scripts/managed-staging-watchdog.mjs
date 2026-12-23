@@ -12,6 +12,11 @@ function repositoryReady(value){
      !Array.isArray(value.siteChecks)||!value.checks||typeof value.checks!=='object'||Array.isArray(value.checks))return false;
   const site=new Set(value.siteChecks);
   if(site.size!==value.siteChecks.length||value.siteStatus!==(site.size?'attention-required':'clear'))return false;
+  if(site.has('worker')||Object.hasOwn(value,'workerProgress')){
+    const expected=[...shared.filter(k=>k!=='worker'),...local];
+    return site.size===1&&site.has('worker')&&value.workerProgress==='recent-durable-v1'&&
+      Object.keys(value.checks).length===expected.length&&expected.every(k=>Object.hasOwn(value.checks,k)&&value.checks[k]===true);
+  }
   if(site.size&&!site.has('connection')&&!site.has('delivery'))return false;
   const expected=[...shared,...local.filter(k=>!site.has(k))];
   return [...site].every(k=>local.includes(k))&&Object.keys(value.checks).length===expected.length&&

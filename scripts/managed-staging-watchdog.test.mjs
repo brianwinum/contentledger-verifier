@@ -101,3 +101,11 @@ test('only the scoped positive repository contract isolates a site and the summa
     const result=await run({...isolated,...delta});assert.equal(result.ok,false);assert.match(summary(result),/failed/);
   }
 });
+test('progress requires the single worker exception and every other positive signal',async()=>{
+ const {worker,...rest}=checks;
+ const value={...productionBody,siteStatus:'attention-required',siteChecks:['worker'],workerProgress:'recent-durable-v1',checks:rest};
+ const run=data=>check({target:'production',now:()=>now,fetchImpl:async()=>new Response(JSON.stringify(data),{headers})});
+ assert.ok((await run(value)).ok);
+ for(const delta of [{checks},{workerProgress:undefined},{siteChecks:['worker','delivery']},{siteChecks:[]},{checks:{...rest,queue:false}},{checks:{...rest,consumer:undefined}}])
+  assert.equal((await run({...value,...delta})).ok,false);
+});
