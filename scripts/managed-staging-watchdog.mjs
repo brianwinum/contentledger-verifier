@@ -12,6 +12,12 @@ function repositoryReady(value){
      !Array.isArray(value.siteChecks)||!value.checks||typeof value.checks!=='object'||Array.isArray(value.checks))return false;
   const site=new Set(value.siteChecks);
   if(site.size!==value.siteChecks.length||value.siteStatus!==(site.size?'attention-required':'clear'))return false;
+  if(Object.hasOwn(value,'siteHold')){
+    const expected=[...shared,...local].filter(k=>!site.has(k));
+    return value.siteHold==='confirmed-wake-v1'&&!Object.hasOwn(value,'workerProgress')&&
+      site.has('consumer')&&site.has('wakes')&&[...site].every(k=>['consumer','wakes','worker'].includes(k))&&
+      Object.keys(value.checks).length===expected.length&&expected.every(k=>Object.hasOwn(value.checks,k)&&value.checks[k]===true);
+  }
   if(site.size&&!site.has('connection')&&!site.has('delivery'))return false;
   const expected=[...shared,...local.filter(k=>!site.has(k))];
   return [...site].every(k=>local.includes(k))&&Object.keys(value.checks).length===expected.length&&

@@ -9,6 +9,19 @@ const urls=['https://wpcl-managed-staging.bw-a81.workers.dev/health','https://ce
 const checks=Object.fromEntries('dispatcher queue privacy worker telemetry notifications verifier maintenance consumer wakes connection delivery'.split(' ').map(key=>[key,true]));
 const productionBody={...body,checks,failedChecks:[],siteChecks:[],siteStatus:'clear',scope:'repository-v1',verifierCheck:'native-synthetic-parity',verifierHealthy:true,verifierCheckedAt:new Date(now-180000).toISOString()};
 const healthy=(url=urls[0])=>new Response(JSON.stringify(url===urls[1]?productionBody:body),{headers});
+test('production requires exact confirmed site hold and every remaining shared check',()=>{
+  const valid=v=>evaluateHealth(healthy(urls[1]),v,{now,target:'production'}).ok;
+  for(const siteChecks of [['consumer','wakes'],['consumer','wakes','worker']]){
+    const value={...productionBody,siteChecks,siteStatus:'attention-required',siteHold:'confirmed-wake-v1',
+      checks:Object.fromEntries(Object.entries(checks).filter(([k])=>!siteChecks.includes(k)))};
+    assert.equal(valid(value),true);
+    for(const delta of [{siteHold:undefined},{siteHold:'other'},{workerProgress:true},{siteStatus:'clear'},
+      {siteChecks:['worker']},{siteChecks:[...siteChecks,'privacy']},{siteChecks:[...siteChecks,'consumer']},
+      {checks:{...value.checks,worker:false}},{checks:{...value.checks,extra:true}}])assert.equal(valid({...value,...delta}),false);
+    for(const key of Object.keys(value.checks))for(const flag of [false,undefined])
+      assert.equal(valid({...value,checks:{...value.checks,[key]:flag}}),false);
+  }
+});
 test('health requires current operational managed ingestion, reviewed indexing and noncacheable JSON',()=>{
   assert.equal(evaluateHealth(healthy(),body,{now}).ok,true);
   for(const delta of [{status:503},{headers:{'Content-Type':'application/json'}},{headers:{'Cache-Control':'no-store'}},{headers:{...headers,'Content-Type':'text/application/json'}}])assert.equal(evaluateHealth(new Response('{}',{headers,...delta}),body,{now}).ok,false);
