@@ -14,8 +14,9 @@ function repositoryReady(value){
   if(site.size!==value.siteChecks.length||value.siteStatus!==(site.size?'attention-required':'clear'))return false;
   if(Object.hasOwn(value,'siteHold')){
     const expected=[...shared,...local].filter(k=>!site.has(k));
-    return value.siteHold==='confirmed-wake-v1'&&!Object.hasOwn(value,'workerProgress')&&
-      site.has('consumer')&&site.has('wakes')&&[...site].every(k=>['consumer','wakes','worker'].includes(k))&&
+    const attributed=site.has('consumer')?'confirmed-wake-v1':'confirmed-quarantine-v1';
+    return value.siteHold===attributed&&!Object.hasOwn(value,'workerProgress')&&
+      site.has('wakes')&&[...site].every(k=>['consumer','wakes','worker'].includes(k))&&
       Object.keys(value.checks).length===expected.length&&expected.every(k=>Object.hasOwn(value.checks,k)&&value.checks[k]===true);
   }
   if(site.size&&!site.has('connection')&&!site.has('delivery'))return false;
@@ -62,7 +63,7 @@ export function summary(report){
   if(!production)return '';
   if(!production.ok)return 'Repository check failed. Check infrastructure and monitoring before assuming a site issue.';
   return production.siteStatus==='attention-required'
-    ? 'Repository operational. One managed website needs attention. Follow the private connection alert.'
+    ? 'Repository operational. At least one managed website needs attention. Review the private connection alerts.'
     : 'Repository operational. No isolated website warning.';
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url)){
