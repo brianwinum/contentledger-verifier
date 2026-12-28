@@ -11,11 +11,12 @@ const productionBody={...body,checks,failedChecks:[],siteChecks:[],siteStatus:'c
 const healthy=(url=urls[0])=>new Response(JSON.stringify(url===urls[1]?productionBody:body),{headers});
 test('production requires exact confirmed site hold and every remaining shared check',()=>{
   const valid=v=>evaluateHealth(healthy(urls[1]),v,{now,target:'production'}).ok;
-  for(const siteChecks of [['consumer','wakes'],['consumer','wakes','worker']]){
-    const value={...productionBody,siteChecks,siteStatus:'attention-required',siteHold:'confirmed-wake-v1',
+  for(const siteChecks of [['consumer','wakes'],['consumer','wakes','worker'],['wakes'],['wakes','worker']]){
+    const live=siteChecks.includes('consumer');
+    const value={...productionBody,siteChecks,siteStatus:'attention-required',siteHold:live?'confirmed-wake-v1':'confirmed-quarantine-v1',
       checks:Object.fromEntries(Object.entries(checks).filter(([k])=>!siteChecks.includes(k)))};
     assert.equal(valid(value),true);
-    for(const delta of [{siteHold:undefined},{siteHold:'other'},{workerProgress:true},{siteStatus:'clear'},
+    for(const delta of [{siteHold:live?'confirmed-quarantine-v1':'confirmed-wake-v1'},{siteHold:undefined},{siteHold:'other'},{workerProgress:true},{siteStatus:'clear'},
       {siteChecks:['worker']},{siteChecks:[...siteChecks,'privacy']},{siteChecks:[...siteChecks,'consumer']},
       {checks:{...value.checks,worker:false}},{checks:{...value.checks,extra:true}}])assert.equal(valid({...value,...delta}),false);
     for(const key of Object.keys(value.checks))for(const flag of [false,undefined])
