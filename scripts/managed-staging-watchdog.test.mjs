@@ -115,3 +115,28 @@ test('only the scoped positive repository contract isolates a site and the summa
     const result=await run({...isolated,...delta});assert.equal(result.ok,false);assert.match(summary(result),/failed/);
   }
 });
+
+test('independent core requires every positive signal and reports no website verdict',()=>{
+ const checks=Object.fromEntries('admission repository issuer retrieval signing verifier maintenance'.split(' ').map(k=>[k,true]));
+ const value={...productionBody,scope:'repository-v2',checks,siteStatus:'separate'};
+ const ok=v=>evaluateHealth(healthy(urls[1]),v,{target:'production',now}).ok;
+ assert.equal(ok(value),true);
+ for(const k in checks){
+  const reduced={...checks};delete reduced[k];
+  assert.equal(ok({...value,checks:reduced}),false);
+  assert.equal(ok({...value,checks:{...checks,[k]:false}}),false);
+ }
+ for(const delta of [{siteChecks:['worker']},{siteHold:'confirmed-wake-v1'},{siteStatus:'clear'},{failedChecks:['issuer']},{verifierCheckedAt:new Date(now-901000).toISOString()}])
+  assert.equal(ok({...value,...delta}),false);
+});
+
+test('website failure does not mask a shared delivery outage or change core availability',async()=>{
+ const core={...productionBody,scope:'repository-v2',siteStatus:'separate',checks:Object.fromEntries('admission repository issuer retrieval signing verifier maintenance'.split(' ').map(k=>[k,true]))};
+ for(const failure of ['worker','consumer','dispatcher','notifications','queue','unknown','unconfigured']){
+  const delivery={...productionBody,notificationDelivery:'operations',status:'attention-required',checks:{...checks,[failure]:false},operational:false,failedChecks:[failure]};
+  if(failure==='unconfigured')Object.assign(delivery,{notificationDelivery:'unconfigured',checks:{...checks,worker:false},failedChecks:['worker']});
+  const result=await check({target:'production',now:()=>now,fetchImpl:async url=>url===urls[1]?new Response(JSON.stringify(core),{headers}):new Response(JSON.stringify(delivery),{status:503,headers})});
+  assert.equal(result.checks[0].ok,true);
+  assert.equal(result.ok,['worker','consumer'].includes(failure));
+ }
+});
